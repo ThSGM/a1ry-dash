@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         a1ry Dash
 // @namespace    https://github.com/ThSGM/a1ry-dash
-// @version      0.38
+// @version      0.39
 // @description  A movable round launcher for Torn: tap it for a menu of shortcuts (faction messages, settings and your own links). Desktop, mobile and TornPDA
 // @author       ThSGM
 // @match        https://www.torn.com/*
@@ -56,9 +56,11 @@
 //              Finish), a check screen, then Confirm and send. The server
 //              gives the ID, MMDD_XX (TCT date + number). Create roll call
 //              is the same with a list of TCT times instead of questions
-//              (16:00-20:00 by default, editable); members answer each time
-//              with On / Self hosp / Need bounty / Not sure on a grid, and the
-//              sheet's Roll Call tab shows everyone's answers as a table
+//              (by default the 6 hours from the war start, editable); members
+//              answer each time with On / Self hosp / Need bounty / Not sure on
+//              a grid, plus an optional comment, and the sheet's Roll Call tab
+//              shows everyone's answers as a table (the faction website's roll
+//              call page shows the same roll call)
 //   War        (crossed swords) a fixed group: tap it and three more bubbles pop
 //              out sideways (towards the middle): Faction war (flag), Chain (chain)
 //              and RW Stats (document): the faction sheet's War tab for the current
@@ -122,7 +124,7 @@
     if (document.getElementById('a1ry-dash')) return;
 
     // Keep in step with @version above (GM_info isn't available in every userscript host)
-    const SCRIPT_VERSION = '0.38';
+    const SCRIPT_VERSION = '0.39';
     const KEY = 'a1ry_dash_';
     // Settings' Update button: the script's Greasy Fork page, whose Install button updates it.
     // Empty = greyed out
@@ -138,7 +140,7 @@
     const SERVER_URL = 'https://script.google.com/macros/s/AKfycbyL6VVu7nxUfOh02DWUjUAOFTQr3kXJ4Wsi41ED5a9-7arkJQPjk44wXwP8_FPcjGT9/exec';
     const MSG_STALE_MS = 60 * 1000;      // refetch messages when the copy is older than this
     const MSG_BUSY_MS = 30 * 1000;      // another tab's fetch counts as running for this long
-    const ROLL_TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00']; // a new roll call's times (TCT)
+    const ROLL_TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00', '21:00']; // a new roll call's times (TCT) when the server sends none
     const ROLL_ANSWERS = ['On', 'Self hosp', 'Need bounty', 'Not sure']; // shown on the check screen; the server sets the real options
     const WAR_STALE_MS = 60 * 1000;      // RW Stats: refetch when the saved copy is older than this
 
@@ -642,7 +644,7 @@
             <div id="nd-ma-times-box" style="display: none">
                 <label for="nd-ma-times">Times (TCT, 24-hour, separated by commas)</label>
                 <input type="text" id="nd-ma-times" maxlength="200" autocomplete="off">
-                <div class="nd-hint">Members answer each time: ${ROLL_ANSWERS.join(', ')}.</div>
+                <div class="nd-hint">Members answer each time: ${ROLL_ANSWERS.join(', ')}, and can add a comment.</div>
             </div>
             <label for="nd-ma-hours">Closes in: <b id="nd-ma-hours-val"></b></label>
             <input type="range" id="nd-ma-hours" min="1" max="168" step="1">
@@ -1578,11 +1580,13 @@
         const answers = m.answers || {};
         // One reader per question: returns its current value in the server's format
         const readers = [];
-        const roll = m.kind === 'rollcall' && m.questions.every(q => q.type === 'single');
+        // Its single-choice questions (the hours) go in the grid; a text question (comments) follows
+        const roll = m.kind === 'rollcall' && m.questions.some(q => q.type === 'single');
         // Roll call: a grid, one row per time (the question text) and a button per answer
         if (roll) {
             const grid = el('div', 'nd-rc');
             m.questions.forEach((q, qi) => {
+                if (q.type !== 'single') return;
                 const row = el('div', 'nd-rc-row');
                 row.setAttribute('role', 'radiogroup');
                 row.setAttribute('aria-label', q.text + ' TCT');
@@ -1609,7 +1613,8 @@
             });
             box.appendChild(grid);
         }
-        if (!roll) m.questions.forEach((q, qi) => {
+        m.questions.forEach((q, qi) => {
+            if (roll && q.type === 'single') return;
             const wrap = el('div', 'nd-q');
             wrap.appendChild(el('div', '', q.text));
             const name = 'nd-' + m.id + '-' + qi;
@@ -2145,7 +2150,7 @@
         if (btn) { btn.disabled = true; btn.textContent = '...'; }
         try {
             const r = await withSession(params);
-            maData = { open: r.open || [], nextId: r.nextId || '' };
+            maData = { open: r.open || [], nextId: r.nextId || '', rollTimes: Array.isArray(r.rollTimes) && r.rollTimes.length ? r.rollTimes : null };
             setSheetLink(maQ('#nd-ma-sheet'), r.sheet);
             maError = '';
             if (params.a !== 'admin_msgs') refreshMessages(true);
@@ -2257,7 +2262,7 @@
         add('Closes', maDraft.never ? 'Never' : 'In ' + hoursText(maDraft.hours) + ', ' + tct(new Date(Date.now() + maDraft.hours * 36e5).toISOString()));
         if (maDraft.roll) {
             add('Times (TCT)', maDraft.timeList.join(', '));
-            add('Answers for each time', ROLL_ANSWERS.join(', '));
+            add('Answers for each time', ROLL_ANSWERS.join(', ') + ', plus an optional comment');
         } else box.appendChild(el('div', 'nd-sum-k', maDraft.questions.length ? 'Questions' : 'No questions'));
         if (!maDraft.roll && maDraft.questions.length) {
             const ol = el('ol');
@@ -2279,7 +2284,7 @@
     });
     maQ('#nd-ma-roll').addEventListener('click', () => {
         maDraft = { roll: true, title: 'Roll call', body: 'Will you be on at these times (TCT)? Pick one answer for each time.',
-            hours: 24, never: false, questions: [], times: ROLL_TIMES.join(', ') };
+            hours: 24, never: false, questions: [], times: ((maData && maData.rollTimes) || ROLL_TIMES).join(', ') };
         maShowMsg();
     });
     maQ('#nd-ma-msg-back').addEventListener('click', () => { maReadMsg(); maStep('home', 'Admin: messages'); });

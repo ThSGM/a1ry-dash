@@ -16,15 +16,18 @@ top half. If the screen is too short for one column, the rest go in a second col
   message's row is highlighted. The martini flashes gold while a new message
   is waiting for your answers. Needs your API key in Settings.
   A **roll call** shows a grid instead: one row per time (TCT) with four buttons, **On**,
-  **Self hosp**, **Need bounty** and **Not sure**. Tap one per time and press **Save**.
+  **Self hosp**, **Need bounty** and **Not sure**, plus a comments box. Tap one per time and
+  press **Save**. Members without the script can answer the same roll call on the faction
+  website's roll call page.
   **Admins** also get an **Admin** button here: the open messages (with **Close now** and an
   **Open sheet** link to the sheet's Messages tab) and
   **Create message**: title, message, when it closes (1-168 hours, or no expiry), then
   optional questions one at a time (one choice, several choices or a written answer; options
   one per line), a final check, and **Confirm and send**. Messages get an ID like `1116_01`
   (TCT date and a number) and go to all members.
-  **Create roll call** works the same way, but instead of questions you give the times (16:00,
-  17:00, 18:00, 19:00, 20:00 TCT to start with; change, add or remove them, up to 12). As
+  **Create roll call** works the same way, but instead of questions you give the times (the 6
+  hours from the start of the scheduled war to start with; change, add or remove them, up to
+  12). As
   members answer, the sheet's **Roll Call** tab fills in by itself: every member with their
   answer for each time (coloured), totals per time at the top, and who hasn't answered yet at
   the bottom. The tab always shows the latest roll call.
