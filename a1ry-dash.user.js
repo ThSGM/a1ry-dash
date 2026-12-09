@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         a1ry Dash
 // @namespace    https://github.com/ThSGM/a1ry-dash
-// @version      0.37
+// @version      0.38
 // @description  A movable round launcher for Torn: tap it for a menu of shortcuts (faction messages, settings and your own links). Desktop, mobile and TornPDA
 // @author       ThSGM
 // @match        https://www.torn.com/*
@@ -54,7 +54,11 @@
 //              in 1-168 h or never, then optional questions one screen each
 //              (type, text, options one per line; Back / Next question /
 //              Finish), a check screen, then Confirm and send. The server
-//              gives the ID, MMDD_XX (TCT date + number)
+//              gives the ID, MMDD_XX (TCT date + number). Create roll call
+//              is the same with a list of TCT times instead of questions
+//              (16:00-20:00 by default, editable); members answer each time
+//              with On / Self hosp / Need bounty / Not sure on a grid, and the
+//              sheet's Roll Call tab shows everyone's answers as a table
 //   War        (crossed swords) a fixed group: tap it and three more bubbles pop
 //              out sideways (towards the middle): Faction war (flag), Chain (chain)
 //              and RW Stats (document): the faction sheet's War tab for the current
@@ -118,7 +122,7 @@
     if (document.getElementById('a1ry-dash')) return;
 
     // Keep in step with @version above (GM_info isn't available in every userscript host)
-    const SCRIPT_VERSION = '0.37';
+    const SCRIPT_VERSION = '0.38';
     const KEY = 'a1ry_dash_';
     // Settings' Update button: the script's Greasy Fork page, whose Install button updates it.
     // Empty = greyed out
@@ -134,6 +138,8 @@
     const SERVER_URL = 'https://script.google.com/macros/s/AKfycbyL6VVu7nxUfOh02DWUjUAOFTQr3kXJ4Wsi41ED5a9-7arkJQPjk44wXwP8_FPcjGT9/exec';
     const MSG_STALE_MS = 60 * 1000;      // refetch messages when the copy is older than this
     const MSG_BUSY_MS = 30 * 1000;      // another tab's fetch counts as running for this long
+    const ROLL_TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00']; // a new roll call's times (TCT)
+    const ROLL_ANSWERS = ['On', 'Self hosp', 'Need bounty', 'Not sure']; // shown on the check screen; the server sets the real options
     const WAR_STALE_MS = 60 * 1000;      // RW Stats: refetch when the saved copy is older than this
 
     // Going offline: what each request costs the faction (shown next to the choice)
@@ -449,6 +455,21 @@
         .nd-ta { width: 100%; padding: calc(6px * var(--p)) calc(8px * var(--p)); font-size: 16px; resize: vertical; font-family: inherit;
             background: #222 !important; color: #fff !important; border: 1px solid #555 !important; border-radius: calc(4px * var(--p)); }
         .nd-ma-open li .nd-btn { background: #6a2d2d !important; }
+        /* Roll call: one row per time, four answer buttons (radio inputs inside labels) */
+        .nd-rc { margin-top: calc(12px * var(--p)); }
+        .nd-rc-row { display: flex; align-items: stretch; gap: calc(4px * var(--p)); margin-top: calc(5px * var(--p)); }
+        .nd-rc-t { flex: 0 0 calc(44px * var(--p)); align-self: center; color: #ddd; font-weight: bold; font-variant-numeric: tabular-nums; }
+        .nd-panel .nd-rc label { flex: 1 1 0; min-width: 0; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+            padding: calc(5px * var(--p)) calc(2px * var(--p)); min-height: calc(34px * var(--p)); position: relative; border-radius: calc(4px * var(--p)); cursor: pointer;
+            background: #262626 !important; border: 1px solid #3a3a3a !important; color: #aaa !important; font-size: calc(11.5px * var(--p)); line-height: 1.15; }
+        .nd-rc label input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+        .nd-rc label:focus-within { outline: 1px solid #888; }
+        .nd-rc label.nd-on { color: #fff !important; font-weight: bold; }
+        .nd-rc label.nd-on.nd-o0 { background: #2d6a3e !important; border-color: #4a9a5e !important; }
+        .nd-rc label.nd-on.nd-o1 { background: #24507a !important; border-color: #3d78b0 !important; }
+        .nd-rc label.nd-on.nd-o2 { background: #8a5a10 !important; border-color: #c08a2a !important; }
+        .nd-rc label.nd-on.nd-o3 { background: #4a4a4a !important; border-color: #777 !important; }
+        .nd-ma-open small b { color: #e0b030; font-weight: normal; }
         .nd-sum { border: 1px solid #333; border-radius: calc(6px * var(--p)); background: #1a1a1a !important; padding: calc(8px * var(--p)); }
         .nd-sum .nd-sum-k { color: #888; font-size: calc(11px * var(--p)); margin-top: calc(8px * var(--p)); }
         .nd-sum .nd-sum-k:first-child { margin-top: 0; }
@@ -608,6 +629,7 @@
             <div id="nd-ma-open"></div>
             <div class="nd-row">
                 <button type="button" class="nd-btn" id="nd-ma-back">Back</button>
+                <button type="button" class="nd-btn nd-primary" id="nd-ma-roll">Create roll call</button>
                 <button type="button" class="nd-btn nd-primary" id="nd-ma-new">Create message</button>
             </div>
         </div>
@@ -617,6 +639,11 @@
             <input type="text" id="nd-ma-tt" maxlength="100" autocomplete="off">
             <label for="nd-ma-body">Message</label>
             <textarea id="nd-ma-body" class="nd-ta" maxlength="1500" rows="5"></textarea>
+            <div id="nd-ma-times-box" style="display: none">
+                <label for="nd-ma-times">Times (TCT, 24-hour, separated by commas)</label>
+                <input type="text" id="nd-ma-times" maxlength="200" autocomplete="off">
+                <div class="nd-hint">Members answer each time: ${ROLL_ANSWERS.join(', ')}.</div>
+            </div>
             <label for="nd-ma-hours">Closes in: <b id="nd-ma-hours-val"></b></label>
             <input type="range" id="nd-ma-hours" min="1" max="168" step="1">
             <label class="nd-check"><input type="checkbox" id="nd-ma-never"> No expiry</label>
@@ -1551,7 +1578,38 @@
         const answers = m.answers || {};
         // One reader per question: returns its current value in the server's format
         const readers = [];
-        m.questions.forEach((q, qi) => {
+        const roll = m.kind === 'rollcall' && m.questions.every(q => q.type === 'single');
+        // Roll call: a grid, one row per time (the question text) and a button per answer
+        if (roll) {
+            const grid = el('div', 'nd-rc');
+            m.questions.forEach((q, qi) => {
+                const row = el('div', 'nd-rc-row');
+                row.setAttribute('role', 'radiogroup');
+                row.setAttribute('aria-label', q.text + ' TCT');
+                row.appendChild(el('div', 'nd-rc-t', q.text));
+                const labs = q.options.map((opt, oi) => {
+                    const lab = el('label', 'nd-o' + Math.min(oi, 3));
+                    const inp = document.createElement('input');
+                    inp.type = 'radio';
+                    inp.name = 'nd-' + m.id + '-' + qi;
+                    inp.value = opt;
+                    inp.checked = answers[q.id] === opt;
+                    lab.append(inp, document.createTextNode(opt));
+                    row.appendChild(lab);
+                    return lab;
+                });
+                const mark = () => labs.forEach(l => l.classList.toggle('nd-on', l.firstChild.checked));
+                mark();
+                row.addEventListener('change', mark);
+                readers.push(() => {
+                    const on = labs.find(l => l.firstChild.checked);
+                    return on ? [q.id, on.firstChild.value] : null;
+                });
+                grid.appendChild(row);
+            });
+            box.appendChild(grid);
+        }
+        if (!roll) m.questions.forEach((q, qi) => {
             const wrap = el('div', 'nd-q');
             wrap.appendChild(el('div', '', q.text));
             const name = 'nd-' + m.id + '-' + qi;
@@ -2066,7 +2124,9 @@
         maData.open.forEach(m => {
             const li = el('li');
             const t = el('span', '', m.title + ' ');
-            t.appendChild(el('small', '', m.id + (m.expires ? ', ' + timeLeft(m.expires) + ' left' : ', no expiry')));
+            const info = el('small', '', m.id + (m.expires ? ', ' + timeLeft(m.expires) + ' left' : ', no expiry'));
+            if (m.kind === 'rollcall') info.append(', ', el('b', '', 'roll call'));
+            t.appendChild(info);
             li.appendChild(t);
             const b = el('button', 'nd-btn', 'Close now');
             b.type = 'button';
@@ -2105,6 +2165,7 @@
         maDraft.body = maQ('#nd-ma-body').value.trim();
         maDraft.hours = Number(maHours.value);
         maDraft.never = maNever.checked;
+        if (maDraft.roll) maDraft.times = maQ('#nd-ma-times').value;
     }
     function maShowMsg() {
         maQ('#nd-ma-id').textContent = 'ID: ' + (maData && maData.nextId ? maData.nextId : 'MMDD_XX') + ' (given automatically when sent)';
@@ -2113,12 +2174,36 @@
         maHours.value = maDraft.hours;
         maNever.checked = maDraft.never;
         maQ('#nd-ma-msg-err').textContent = '';
+        maQ('#nd-ma-times-box').style.display = maDraft.roll ? '' : 'none';
+        maQ('#nd-ma-addq').style.display = maDraft.roll ? 'none' : '';
+        if (maDraft.roll) maQ('#nd-ma-times').value = maDraft.times;
         showMaHours();
-        maStep('msg', 'Create message');
+        maStep('msg', maDraft.roll ? 'Create roll call' : 'Create message');
+    }
+    // "16, 17:30 1800" -> ['16:00', '17:30', '18:00'], or a string saying what is wrong
+    function parseTimes(text) {
+        const out = [];
+        for (const raw of text.split(/[\s,;]+/).filter(Boolean)) {
+            const m = /^(\d{1,2})(?:[:.h]?(\d{2}))?$/.exec(raw);
+            if (!m || +m[1] > 23 || (m[2] && +m[2] > 59)) return 'Not a time: ' + raw + '. Use 24-hour times such as 16:00.';
+            const t = m[1].padStart(2, '0') + ':' + (m[2] || '00');
+            if (out.includes(t)) return t + ' is there twice.';
+            out.push(t);
+        }
+        if (!out.length) return 'Give at least one time.';
+        if (out.length > 12) return 'At most 12 times.';
+        return out;
     }
     function maMsgOk() {
         maReadMsg();
-        if (!maDraft.title) { maQ('#nd-ma-msg-err').textContent = 'Give the message a title.'; return false; }
+        const err = maQ('#nd-ma-msg-err');
+        if (!maDraft.title) { err.textContent = 'Give the message a title.'; return false; }
+        if (maDraft.roll) {
+            const t = parseTimes(maDraft.times);
+            if (typeof t === 'string') { err.textContent = t; return false; }
+            maDraft.timeList = t;
+            maDraft.times = t.join(', ');
+        }
         return true;
     }
 
@@ -2170,8 +2255,11 @@
         add('Title', maDraft.title);
         if (maDraft.body) add('Message', maDraft.body);
         add('Closes', maDraft.never ? 'Never' : 'In ' + hoursText(maDraft.hours) + ', ' + tct(new Date(Date.now() + maDraft.hours * 36e5).toISOString()));
-        box.appendChild(el('div', 'nd-sum-k', maDraft.questions.length ? 'Questions' : 'No questions'));
-        if (maDraft.questions.length) {
+        if (maDraft.roll) {
+            add('Times (TCT)', maDraft.timeList.join(', '));
+            add('Answers for each time', ROLL_ANSWERS.join(', '));
+        } else box.appendChild(el('div', 'nd-sum-k', maDraft.questions.length ? 'Questions' : 'No questions'));
+        if (!maDraft.roll && maDraft.questions.length) {
             const ol = el('ol');
             maDraft.questions.forEach(q => {
                 const li = el('li', '', q.text);
@@ -2187,6 +2275,11 @@
 
     maQ('#nd-ma-new').addEventListener('click', () => {
         maDraft = { title: '', body: '', hours: 48, never: false, questions: [] };
+        maShowMsg();
+    });
+    maQ('#nd-ma-roll').addEventListener('click', () => {
+        maDraft = { roll: true, title: 'Roll call', body: 'Will you be on at these times (TCT)? Pick one answer for each time.',
+            hours: 24, never: false, questions: [], times: ROLL_TIMES.join(', ') };
         maShowMsg();
     });
     maQ('#nd-ma-msg-back').addEventListener('click', () => { maReadMsg(); maStep('home', 'Admin: messages'); });
@@ -2214,21 +2307,24 @@
         if (maDraft.questions.length) maShowQ(Math.max(0, maQi - 1)); else maShowMsg();
     });
     maQ('#nd-ma-rev-back').addEventListener('click', () => {
-        if (maDraft.questions.length) maShowQ(maDraft.questions.length - 1); else maShowMsg();
+        if (!maDraft.roll && maDraft.questions.length) maShowQ(maDraft.questions.length - 1); else maShowMsg();
     });
     const maSend = maQ('#nd-ma-send');
     maSend.addEventListener('click', async () => {
         if (maSend.disabled) return;
-        const d = {
-            title: maDraft.title, body: maDraft.body, hours: maDraft.never ? 0 : maDraft.hours,
-            questions: maDraft.questions.map(q => ({ type: q.type, text: q.text, options: q.type === 'text' ? [] : maOptList(q) })),
-        };
+        const d = maDraft.roll
+            ? { kind: 'rollcall', title: maDraft.title, body: maDraft.body, hours: maDraft.never ? 0 : maDraft.hours, times: maDraft.timeList }
+            : {
+                title: maDraft.title, body: maDraft.body, hours: maDraft.never ? 0 : maDraft.hours,
+                questions: maDraft.questions.map(q => ({ type: q.type, text: q.text, options: q.type === 'text' ? [] : maOptList(q) })),
+            };
         maSend.disabled = true;
         maSend.textContent = 'Sending...';
         try {
             const r = await maCall({ a: 'admin_msg_new', d: JSON.stringify(d) });
             maDraft = null;
-            maQ('#nd-ma-done-text').textContent = 'Sent as ' + r.id + '. Members will see it within a minute or so.';
+            maQ('#nd-ma-done-text').textContent = 'Sent as ' + r.id + '. Members will see it within a minute or so.' +
+                (d.kind === 'rollcall' ? ' Answers appear on the Roll Call tab of the sheet.' : '');
             maStep('done', 'Message sent');
         } catch (e) {
             maQ('#nd-ma-rev-err').textContent = e.message || 'Couldn\'t send it.';
